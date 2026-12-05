@@ -137,7 +137,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 <div class="top">
   <h1>💰 Budget</h1>
   <div class="hero">
-    <div class="lbl">Solde en banque (pointé)</div>
+    <div class="lbl">Balance (pointée)</div>
     <div class="big" id="bal">0,00 €</div>
     <div class="sub"><span>À débiter : <b id="toDeb">0</b></span><span>Prévisionnel : <b id="prev">0</b></span></div>
     <div class="sub"><span>Entrées du mois : <b id="mIn">0</b></span><span>Sorties du mois : <b id="mOut">0</b></span></div>
@@ -160,36 +160,47 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 
 <script>
 const KEY='budget-enveloppes-v1';
-const APP_VERSION='1.4';
+const APP_VERSION='1.8';
 const COLORS=['#ff8fa3','#8b3dff','#2ee6b0','#ffb300','#2cb5f0','#ff1aa1','#ff6b3d','#3b6cf6','#00c2c7','#c13de0','#ff4d6d','#6b7cff','#f5c400','#1aa3ff','#e05aa0','#8a8aa8'];
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const today=()=>iso(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00');d.setDate(d.getDate()+n);return iso(d)};
+const TIRELIRES=['vie quotidienne','carrefour','inter','boursobank'];
 
 function seed(){
-  const e=(n,c)=>({id:uid(),name:n,color:c,monthly:0});
-  return {accounts:[{id:uid(),name:'Boursobank',color:'#ff1aa1',initial:0}],
-    envelopes:[e('Vie quotidienne','#ff8fa3'),e('Courses','#8b3dff'),e('Essence','#2ee6b0'),e('Divers','#ffb300'),e('Carrefour','#2cb5f0'),e('Inter','#1aa3ff')],
-    tx:[],v:2};
+  const e=(n,c,k)=>({id:uid(),name:n,color:c,kind:k||'mois',monthly:0,initial:0});
+  return {accounts:[],
+    envelopes:[e('Vie quotidienne','#ff8fa3','tirelire'),e('Courses','#8b3dff'),e('Essence','#2ee6b0'),e('Divers','#ffb300'),e('Carrefour','#2cb5f0','tirelire'),e('Inter','#1aa3ff','tirelire'),e('Boursobank','#ff1aa1','tirelire')],
+    tx:[],v:3};
 }
-/* conversion des données de la 1re version */
+/* conversion des anciennes versions */
 function migrate(st){
-  if(!st||st.v>=2)return st;
-  st.tx=(st.tx||[]).map(t=>{
-    if(t.type==='expense')return {...t,type:'move',amount:-Math.abs(t.amount)};
-    if(t.type==='refund'||t.type==='income')return {...t,type:'move',amount:Math.abs(t.amount)};
-    if(t.type==='alloc')return {...t,type:'move',acc:null};
-    return t;});
-  st.envelopes.forEach(e=>{if(e.monthly==null)e.monthly=0});
-  st.v=2;return st;
+  if(!st)return st;
+  if((st.v||1)<2){
+    st.tx=(st.tx||[]).map(t=>{
+      if(t.type==='expense')return {...t,type:'move',amount:-Math.abs(t.amount)};
+      if(t.type==='refund'||t.type==='income')return {...t,type:'move',amount:Math.abs(t.amount)};
+      if(t.type==='alloc')return {...t,type:'move',acc:null};
+      return t;});
+    st.v=2;
+  }
+  if(st.v<3){
+    /* les comptes deviennent des tirelires */
+    const map={};
+    for(const a of (st.accounts||[])){const id=uid();map[a.id]=id;st.envelopes.push({id,name:a.name,color:a.color,kind:'tirelire',monthly:0,initial:+a.initial||0})}
+    for(const t of st.tx){if(t.type==='move'){if(!t.env&&t.acc&&map[t.acc])t.env=map[t.acc];delete t.acc}}
+    for(const e of st.envelopes){if(!e.kind)e.kind=TIRELIRES.includes(e.name.trim().toLowerCase())?'tirelire':'mois';if(e.monthly==null)e.monthly=0;if(e.initial==null)e.initial=0}
+    st.accounts=[];st.v=3;
+  }
+  return st;
 }
 let S;
 function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!S||!S.envelopes)S=seed();S=migrate(S)}
 function save(){S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}cloudSave()}
 load();
 
-/* ---- sauvegarde en ligne (compte Claude) ---- */
+/* ---- sauvegarde en ligne (aperçu Claude uniquement) ---- */
 let cloud=null,cloudTimer=null,cloudBusy=false,cloudAgain=false,lastSent={},cloudStateNow='off';
 function splitState(){
   const docs={main:{accounts:S.accounts,envelopes:S.envelopes,updated:S.updated||0,v:S.v,years:[]}};
@@ -210,7 +221,7 @@ async function cloudFlush(){
   }catch(e){setCloudState(e&&e.code==='quota_exceeded'?'full':'err')}
   cloudBusy=false;if(cloudAgain){cloudAgain=false;cloudFlush()}
 }
-function setCloudState(s){cloudStateNow=s;const el=document.getElementById('cloudSt');if(el)el.textContent={ok:'☁️ Synchronisé avec ton compte Claude',err:'⚠️ Synchro en ligne impossible pour l\'instant — données gardées sur ce téléphone',full:'⚠️ Espace en ligne plein — exporte une sauvegarde',off:'📱 Données gardées sur ce téléphone uniquement'}[s]||''}
+function setCloudState(s){cloudStateNow=s;const el=document.getElementById('cloudSt');if(el)el.textContent={ok:'☁️ Synchronisé',err:'⚠️ Synchro en ligne impossible — données gardées sur ce téléphone',full:'⚠️ Espace en ligne plein — exporte une sauvegarde',off:'📱 Données gardées sur ce téléphone'}[s]||''}
 async function cloudInit(){
   try{
     if(!window.claude||!claude.use)return;
@@ -238,36 +249,45 @@ const fmt=n=>(Math.round(n*100)/100).toLocaleString('fr-FR',{minimumFractionDigi
 const sfmt=n=>(n>0?'+':n<0?'−':'')+fmt(Math.abs(n));
 const num=s=>{const v=parseFloat(String(s).replace(/\s/g,'').replace(',','.'));return isNaN(v)?NaN:Math.round(v*100)/100};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const envById=id=>S.envelopes.find(e=>e.id===id)||(id?{id,name:'(supprimée)',color:'#b9b5c9',monthly:0}:null);
-const accById=id=>S.accounts.find(a=>a.id===id);
+const envById=id=>S.envelopes.find(e=>e.id===id)||(id?{id,name:'(supprimée)',color:'#b9b5c9',kind:'mois',monthly:0,initial:0}:null);
 const inMonth=(t,m)=>(t.date||'').startsWith(m);
+const isTir=e=>e&&e.kind==='tirelire';
 
-/* Enveloppe : repart chaque mois de son montant mensuel (0 par défaut) */
-function envBal(id,m){const e=envById(id);let b=+(e&&e.monthly)||0;for(const t of S.tx){if(!inMonth(t,m))continue;
-  if(t.type==='move'&&t.env===id)b+=t.amount;
-  if(t.type==='transfer'){if(t.env===id)b-=t.amount;if(t.env2===id)b+=t.amount}}return b}
-/* Compte : solde réel, jamais remis à zéro */
-/* accBal = prévisionnel (tous les mouvements) ; accOk = montant initial − mouvements cochés « débité » */
-function accBal(id,upTo){const a=accById(id);let b=a?+a.initial||0:0;for(const t of S.tx){if(t.type==='move'&&t.acc===id&&(!upTo||t.date<=upTo))b+=t.amount}return b}
-function accOk(id,upTo){const a=accById(id);let b=a?+a.initial||0:0;for(const t of S.tx){if(t.type==='move'&&t.ok&&t.acc===id&&(!upTo||t.date<=upTo))b+=t.amount}return b}
-const sumAcc=upTo=>S.accounts.reduce((s,a)=>s+accBal(a.id,upTo),0);
-const sumOk=upTo=>S.accounts.reduce((s,a)=>s+accOk(a.id,upTo),0);
+/* Solde d'une enveloppe pour le mois m.
+   - Enveloppe du mois : repart du montant mensuel le 1er, compte les mouvements du mois.
+   - Tirelire : jamais remise à zéro, montant initial + tous les mouvements jusqu'à la fin du mois.
+   okOnly = ne compter que les mouvements cochés « débité ». Les virements comptent toujours. */
+function envBal(id,m,okOnly){
+  const e=envById(id),tir=isTir(e),end=monthEnd(m);
+  let b=tir?(+e.initial||0):(+e.monthly||0);
+  for(const t of S.tx){
+    if(tir?(t.date>end):!inMonth(t,m))continue;
+    if(t.type==='move'&&t.env===id&&(!okOnly||t.ok))b+=t.amount;
+    if(t.type==='transfer'){if(t.env===id)b-=t.amount;if(t.env2===id)b+=t.amount}
+  }
+  return b;
+}
+const sumBal=(m,ok)=>S.envelopes.reduce((s,e)=>s+envBal(e.id,m,ok),0);
 function monthIO(m){let i=0,o=0;for(const t of S.tx)if(t.type==='move'&&inMonth(t,m)){if(t.amount>0)i+=t.amount;else o-=t.amount}return [i,o]}
 
 /* ---- vues ---- */
 let view='budget',month=today().slice(0,7),hf='all';
+/* garder la page affichée quand l'appli se recharge (mise à jour) */
+const UIKEY='budget-ui';let uiY=0;
+try{const u=JSON.parse(sessionStorage.getItem(UIKEY)||'null');if(u){if(['budget','hist','set'].includes(u.view))view=u.view;if(/^\d{4}-\d{2}$/.test(u.month||''))month=u.month;if(u.hf)hf=u.hf;uiY=+u.y||0}}catch(e){}
+function saveUI(){try{sessionStorage.setItem(UIKEY,JSON.stringify({view,month,hf,y:window.scrollY}))}catch(e){}}
+let uiT=null;window.addEventListener('scroll',()=>{clearTimeout(uiT);uiT=setTimeout(saveUI,200)},{passive:true});
 const monthLbl=m=>{const [y,mm]=m.split('-').map(Number);return new Date(y,mm-1,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'})};
 const monthEnd=m=>{const [y,mm]=m.split('-').map(Number);return iso(new Date(y,mm,0))};
 function shiftM(d){let [y,m]=month.split('-').map(Number);m+=d;if(m<1){m=12;y--}if(m>12){m=1;y++}month=`${y}-${String(m).padStart(2,'0')}`;render()}
 function render(){
   const cur=month===today().slice(0,7);
   const [i,o]=monthIO(month);
-  const upTo=cur?null:monthEnd(month),ok=sumOk(upTo),pv=sumAcc(upTo);
-  document.getElementById('bal').textContent=fmt(ok);
-  document.getElementById('bal').classList.toggle('neg',ok<0);
+  const ok=sumBal(month,true),pv=sumBal(month,false);
+  const bal=document.getElementById('bal');bal.textContent=fmt(ok);bal.classList.toggle('neg',ok<0);
   document.getElementById('toDeb').textContent=sfmt(pv-ok);
   document.getElementById('prev').textContent=fmt(pv);
-  document.querySelector('.hero .lbl').textContent=cur?'Solde en banque (pointé)':'Solde pointé fin '+monthLbl(month);
+  document.querySelector('.hero .lbl').textContent=cur?'Balance (pointée)':'Balance fin '+monthLbl(month);
   document.getElementById('mIn').textContent='+'+fmt(i);
   document.getElementById('mOut').textContent='−'+fmt(o);
   document.getElementById('mLbl').textContent=monthLbl(month);
@@ -276,44 +296,35 @@ function render(){
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   document.getElementById('view').innerHTML=({budget:vBudget,hist:vHist,set:vSet})[view]();
   if(view==='set')setCloudState(cloudStateNow);
+  saveUI();
+}
+function envCard(e){
+  const b=envBal(e.id,month,true),p=envBal(e.id,month,false);
+  const sub=p!==b?`<small>prévu ${fmt(p)}</small>`:(!isTir(e)&&e.monthly?`<small>sur ${fmt(e.monthly)}</small>`:'');
+  return `<button class="env" onclick="openEnv('${e.id}')"><div class="nm" style="background:${e.color}">${esc(e.name)}</div><div class="am ${b<0?'neg':''}">${fmt(b)}${sub}</div></button>`;
 }
 function vBudget(){
-  let h=`<div class="sec">Enveloppes du mois</div><div class="mnote">Remises à zéro le 1er de chaque mois (ou à leur montant mensuel, réglable dans chaque enveloppe).</div>`;
+  const mo=S.envelopes.filter(e=>!isTir(e)),ti=S.envelopes.filter(isTir);
+  let h='';
+  if(mo.length){h+=`<div class="sec">Enveloppes du mois</div><div class="mnote">Remises à zéro le 1er de chaque mois.</div>`+mo.map(envCard).join('')}
+  if(ti.length){h+=`<div class="sec">Tirelires</div><div class="mnote">Jamais remises à zéro : le solde continue d'un mois à l'autre.</div>`+ti.map(envCard).join('')}
   if(!S.envelopes.length)h+=`<div class="empty">Aucune enveloppe. Ajoute-en dans Réglages.</div>`;
-  for(const e of S.envelopes){const b=envBal(e.id,month);
-    h+=`<button class="env" onclick="openEnv('${e.id}')"><div class="nm" style="background:${e.color}">${esc(e.name)}</div><div class="am ${b<0?'neg':''}">${fmt(b)}${e.monthly?`<small>sur ${fmt(e.monthly)}</small>`:''}</div></button>`;}
-  const cur=month===today().slice(0,7);
-  h+=`<div class="sec">Comptes${cur?'':' (fin de mois)'}</div>`;
-  for(const a of S.accounts){const u=cur?null:monthEnd(month),b=accOk(a.id,u),p=accBal(a.id,u);
-    h+=`<button class="env" onclick="openAcc('${a.id}')"><div class="nm" style="background:${a.color}">${esc(a.name)}</div><div class="am ${b<0?'neg':''}">${fmt(b)}<small>prévu ${fmt(p)}</small></div></button>`;}
+  const mt=S.tx.filter(t=>inMonth(t,month));
+  h+=`<div class="sec">Historique du mois (${mt.length})</div>`+txList(mt);
   return h;
 }
-function chart(){
-  const cur=month===today().slice(0,7);
-  const [y,m]=month.split('-').map(Number);
-  const first=`${month}-01`,last=cur?today():monthEnd(month);
-  const pts=[];let d=first;
-  let bal=sumAcc(addDays(first,-1));
-  const byDay={};S.tx.forEach(t=>{if(t.type==='move'&&t.acc&&t.date>=first&&t.date<=last)byDay[t.date]=(byDay[t.date]||0)+t.amount});
-  while(d<=last){bal+=byDay[d]||0;pts.push(bal);d=addDays(d,1)}
-  if(pts.length<2)pts.unshift(sumAcc(addDays(first,-1)));
-  const mn=Math.min(...pts),mx=Math.max(...pts),rg=(mx-mn)||1,W=600,H=130,p=10,n=pts.length;
-  const xy=pts.map((v,i)=>[p+i*(W-2*p)/(n-1),H-p-(v-mn)/rg*(H-2*p)]);
-  const path='M'+xy.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' L');
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff1aa1" stop-opacity=".28"/><stop offset="1" stop-color="#ff1aa1" stop-opacity="0"/></linearGradient></defs><path d="${path} L${W-p},${H} L${p},${H} Z" fill="url(#g)"/><path d="${path}" fill="none" stroke="#ff1aa1" stroke-width="3.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><div class="leg"><span>min ${fmt(mn)}</span><span>max ${fmt(mx)}</span></div>`;
-}
 function txLine(t){
-  const e=envById(t.env),e2=envById(t.env2),a=accById(t.acc);const nt=t.note?esc(t.note):'';let t1,t2,v,col;
-  if(t.type==='move'){col=e?e.color:(a?a.color:'#bbb');t1=nt||(e?esc(e.name):(t.amount>0?'Entrée':'Sortie'));
-    t2=[e&&nt?esc(e.name):'',a?esc(a.name):'enveloppe seule'].filter(Boolean).join(' · ');
-    v=`<span class="v ${t.amount<0?'neg':'pos'}">${sfmt(t.amount)}</span>`}
+  const e=envById(t.env),e2=envById(t.env2);const nt=t.note?esc(t.note):'';let t1,t2,v,col,ck='';
+  if(t.type==='move'){col=e?e.color:'#bbb';t1=nt||(e?esc(e.name):(t.amount>0?'Entrée':'Sortie'));
+    t2=(nt&&e?esc(e.name)+' · ':'')+(t.ok?'débité':'à débiter');
+    v=`<span class="v ${t.amount<0?'neg':'pos'}">${sfmt(t.amount)}</span>`;
+    ck=`<button class="ck ${t.ok?'on':''}" onclick="event.stopPropagation();toggleOk('${t.id}')" aria-label="${t.ok?'Débité':'À débiter'}">${t.ok?'✓':''}</button>`}
   else{col=e?e.color:'#bbb';t1=nt||'Virement';t2=(e?esc(e.name):'?')+' → '+(e2?esc(e2.name):'?');v=`<span class="v" style="color:var(--mute)">${fmt(t.amount)}</span>`}
-  const ck=t.type==='move'&&t.acc?`<button class="ck ${t.ok?'on':''}" onclick="event.stopPropagation();toggleOk('${t.id}')" aria-label="${t.ok?'Débité':'À débiter'}">${t.ok?'✓':''}</button>`:'';
-  return `<div class="tx ${t.ok?'ok':''}" onclick="openTx('${t.id}')"><div class="dot" style="background:${col}"></div><div class="mid"><div class="t1">${t1}</div><div class="t2">${t2}${t.type==='move'&&t.acc?(t.ok?' · débité':' · à débiter'):''}</div></div>${v}${ck}</div>`;
+  return `<div class="tx ${t.ok?'ok':''}" onclick="openTx('${t.id}')"><div class="dot" style="background:${col}"></div><div class="mid"><div class="t1">${t1}</div><div class="t2">${t2}</div></div>${v}${ck}</div>`;
 }
 const dayLbl=d=>new Date(d+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
-function txList(list){
-  if(!list.length)return `<div class="empty">Aucun mouvement ce mois-ci.</div>`;
+function txList(list,empty){
+  if(!list.length)return `<div class="empty">${empty||'Aucun mouvement ce mois-ci.'}</div>`;
   list=[...list].sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0));
   let h='',cur='';
   for(const t of list){if(t.date!==cur){if(cur)h+='</div>';cur=t.date;h+=`<div class="day">${dayLbl(t.date)}</div><div class="card" style="padding:2px 12px">`}h+=txLine(t)}
@@ -321,49 +332,53 @@ function txList(list){
 }
 function vHist(){
   const all=S.tx.filter(t=>inMonth(t,month));
-  const tx=all.filter(t=>hf==='all'||(t.type==='move'&&t.acc&&(hf==='ok'?t.ok:!t.ok)));
+  const tx=all.filter(t=>hf==='all'||(t.type==='move'&&(hf==='ok'?t.ok:!t.ok)));
   const [i,o]=monthIO(month);
-  const per=S.envelopes.map(e=>({e,v:-tx.filter(t=>t.type==='move'&&t.env===e.id&&t.amount<0).reduce((s,t)=>s+t.amount,0)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  const per=S.envelopes.map(e=>({e,v:-all.filter(t=>t.type==='move'&&t.env===e.id&&t.amount<0).reduce((s,t)=>s+t.amount,0)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
   const mx=Math.max(1,...per.map(x=>x.v));
   let h=`<div class="kpis"><div class="kpi"><div class="l">Entrées</div><div class="n pos">+${fmt(i)}</div></div><div class="kpi"><div class="l">Sorties</div><div class="n neg">−${fmt(o)}</div></div></div>`;
   h+=`<div class="sec">Sorties par enveloppe</div><div class="card">`;
   if(!per.length)h+=`<div class="empty">Aucune sortie ce mois-ci.</div>`;
   for(const x of per)h+=`<div class="bar"><div class="r"><span>${esc(x.e.name)}</span><b>${fmt(x.v)}</b></div><div class="tr"><i style="width:${Math.max(2,x.v/mx*100)}%;background:${x.e.color}"></i></div></div>`;
-  const nb=k=>all.filter(t=>t.type==='move'&&t.acc&&(k==='ok'?t.ok:!t.ok)).length;
+  const nb=k=>all.filter(t=>t.type==='move'&&(k==='ok'?t.ok:!t.ok)).length;
   return h+`</div><div class="sec">Mouvements</div><div class="filt"><button class="${hf==='all'?'on':''}" onclick="hf='all';render()">Tous (${all.length})</button><button class="${hf==='todo'?'on':''}" onclick="hf='todo';render()">À débiter (${nb('todo')})</button><button class="${hf==='ok'?'on':''}" onclick="hf='ok';render()">Débités (${nb('ok')})</button></div>`+txList(tx);
 }
 function vSet(){
-  let h=`<div class="sec">Enveloppes<button onclick="editEnv()">+ Ajouter</button></div><div class="card">`;
-  S.envelopes.forEach((e,i)=>{h+=`<div class="row"><div class="sw" style="background:${e.color}"></div><div class="f">${esc(e.name)}${e.monthly?`<div class="t2" style="font-weight:400;font-size:12px;color:var(--mute)">${fmt(e.monthly)} / mois</div>`:''}</div><button class="s" onclick="moveEnv(${i},-1)">↑</button><button class="s" onclick="moveEnv(${i},1)">↓</button><button class="s" onclick="editEnv('${e.id}')">✏️</button></div>`});
-  h+=`</div><div class="sec">Comptes<button onclick="editAcc()">+ Ajouter</button></div><div class="card">`;
-  S.accounts.forEach(a=>{h+=`<div class="row"><div class="sw" style="background:${a.color}"></div><div class="f">${esc(a.name)}</div><button class="s" onclick="editAcc('${a.id}')">✏️</button></div>`});
+  const row=e=>{const info=isTir(e)?'Initial '+fmt(+e.initial||0):'Remise à zéro chaque mois'+(e.monthly?' · '+fmt(e.monthly):'');
+    return `<div class="row"><div class="sw" style="background:${e.color}"></div><div class="f">${esc(e.name)}<div style="font-weight:400;font-size:12px;color:var(--mute)">${info}</div></div><button class="s" onclick="moveEnv('${e.id}',-1)">↑</button><button class="s" onclick="moveEnv('${e.id}',1)">↓</button><button class="s" onclick="editEnv('${e.id}')">✏️</button></div>`};
+  const mo=S.envelopes.filter(e=>!isTir(e)),ti=S.envelopes.filter(isTir);
+  let h=`<div class="sec">Enveloppes du mois<button onclick="editEnv(null,'mois')">+ Ajouter</button></div><div class="card">${mo.map(row).join('')||'<div class="empty">Aucune enveloppe.</div>'}</div>`;
+  h+=`<div class="sec">Tirelires<button onclick="editEnv(null,'tirelire')">+ Ajouter</button></div><div class="card">${ti.map(row).join('')||'<div class="empty">Aucune tirelire.</div>'}`;
   h+=`</div><div class="sec">Appli</div><div class="card">
   <p class="hint">Version ${APP_VERSION}</p>
   <button class="btn" onclick="checkUpdate()">🔄 Mettre à jour l'appli</button></div>
   <div class="sec">Sauvegarde</div><div class="card">
   <p class="hint" id="cloudSt"></p>
-  <p class="hint">Exporte quand même une sauvegarde de temps en temps (et toujours avant de supprimer l'icône de l'écran d'accueil).</p>
+  <p class="hint">Exporte une sauvegarde de temps en temps (et toujours avant de désinstaller l'appli ou de changer de téléphone).</p>
   <button class="btn" onclick="exportData()">⬇️ Exporter une sauvegarde</button>
   <button class="btn alt" onclick="document.getElementById('imp').click()">⬆️ Restaurer une sauvegarde</button>
   <input type="file" id="imp" accept=".json,application/json" hidden onchange="importData(this)">
   <button class="btn danger" onclick="resetAll()">Tout effacer</button></div>`;
   return h;
 }
-function moveEnv(i,d){const j=i+d;if(j<0||j>=S.envelopes.length)return;[S.envelopes[i],S.envelopes[j]]=[S.envelopes[j],S.envelopes[i]];save();render()}
+function moveEnv(id,d){const L=S.envelopes,i=L.findIndex(e=>e.id===id),k=isTir(L[i]);let j=i+d;while(j>=0&&j<L.length&&isTir(L[j])!==k)j+=d;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];save();render()}
 
 /* ---- feuilles ---- */
 const ov=document.getElementById('ov'),sheet=document.getElementById('sheet');
+let curSheet=null;
 function openSheet(h){if(!/class="ehead"/.test(h))curSheet=null;sheet.innerHTML='<div class="grab"></div>'+h;ov.classList.add('show');const f=sheet.querySelector('[autofocus]');if(f)setTimeout(()=>f.focus(),120)}
 function closeSheet(){ov.classList.remove('show')}
 ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800)}
-function chips(name,list,sel,none){const all=none?[{id:'',name:none,color:'#8a8aa8'},...list]:list;
-  return `<div class="chips" data-name="${name}">`+all.map(x=>{const on=(x.id||'')===(sel||'');return `<button type="button" class="chip ${on?'on':''}" data-id="${x.id}" data-c="${x.color}" style="${on?`background:${x.color}`:''}" onclick="pick(this)">${esc(x.name)}</button>`}).join('')+'</div>'}
+function chips(name,list,sel){
+  return `<div class="chips" data-name="${name}">`+list.map(x=>{const on=x.id===sel;return `<button type="button" class="chip ${on?'on':''}" data-id="${x.id}" data-c="${x.color}" style="${on?`background:${x.color}`:''}" onclick="pick(this)">${esc(x.name)}</button>`}).join('')+'</div>'}
+function gchips(name,sel){const one=x=>{const on=x.id===sel;return `<button type="button" class="chip ${on?'on':''}" data-id="${x.id}" data-c="${x.color}" style="${on?`background:${x.color}`:''}" onclick="pick(this)">${esc(x.name)}</button>`};
+  const mo=S.envelopes.filter(e=>!isTir(e)),ti=S.envelopes.filter(isTir),g=t=>`<div style="flex-basis:100%;font-size:11px;font-weight:700;color:var(--mute);margin-top:4px">${t}</div>`;
+  return `<div class="chips" data-name="${name}">`+(mo.length?g('Enveloppes')+mo.map(one).join(''):'')+(ti.length?g('Tirelires')+ti.map(one).join(''):'')+'</div>'}
 function pick(b){b.parentNode.querySelectorAll('.chip').forEach(c=>{c.classList.remove('on');c.style.background=''});b.classList.add('on');b.style.background=b.dataset.c}
-const picked=n=>{const c=sheet.querySelector(`.chips[data-name="${n}"] .chip.on`);return c?(c.dataset.id||null):undefined};
+const picked=n=>{const c=sheet.querySelector(`.chips[data-name="${n}"] .chip.on`);return c?c.dataset.id:null};
 const val=id=>sheet.querySelector('#'+id).value;
 
-/* date : flèches jour par jour + raccourcis */
 function dateField(d){return `<label class="fl">Date du mouvement</label>
   <div class="dline"><button type="button" onclick="bumpDate(-1)" aria-label="Jour précédent">‹</button><input class="in" id="f_date" type="date" value="${d}" onchange="dateLbl()"><button type="button" onclick="bumpDate(1)" aria-label="Jour suivant">›</button></div>
   <div class="dlbl" id="f_dlbl"></div>
@@ -384,91 +399,82 @@ function openTxForm(mode,p={}){
   const a=p.amount!=null?String(Math.abs(p.amount)).replace('.',','):'';
   h+=`<input class="in amt" id="f_amt" inputmode="decimal" placeholder="0,00 €" value="${a}" oninput="signFromInput(this)" autofocus>`;
   if(mode==='move'){
-    h+=`<label class="fl">Enveloppe</label>`+chips('env',S.envelopes,p.env===undefined?(S.envelopes[0]||{}).id:p.env,'Aucune');
-    h+=`<label class="fl">Compte</label>`+chips('acc',S.accounts,p.acc===undefined?(S.accounts[0]||{}).id:p.acc,'Aucun (enveloppe seule)');
-    h+=`<button type="button" class="okrow" id="f_ok" onclick="fOk=!fOk;this.querySelector('.ck').classList.toggle('on',fOk);this.querySelector('.ck').textContent=fOk?'✓':''"><span class="ck ${fOk?'on':''}">${fOk?'✓':''}</span>Déjà débité du compte</button>`;
+    h+=`<label class="fl">Enveloppe ou tirelire</label>`+gchips('env',p.env===undefined?(S.envelopes.find(e=>!isTir(e))||S.envelopes[0]||{}).id:p.env);
+    h+=`<button type="button" class="okrow" onclick="fOk=!fOk;const c=this.querySelector('.ck');c.classList.toggle('on',fOk);c.textContent=fOk?'✓':''"><span class="ck ${fOk?'on':''}">${fOk?'✓':''}</span>Déjà débité</button>`;
   }else{
-    h+=`<label class="fl">De l'enveloppe</label>`+chips('env',S.envelopes,p.env||null)+`<label class="fl">Vers l'enveloppe</label>`+chips('env2',S.envelopes,p.env2||null);
+    h+=`<label class="fl">De</label>`+gchips('env',p.env||null)+`<label class="fl">Vers</label>`+gchips('env2',p.env2||null);
   }
   h+=`<label class="fl">Note</label><input class="in" id="f_note" placeholder="Facultatif" value="${esc(p.note||'')}">`+dateField(p.date||defDate())+
   `<button class="btn" onclick="saveTx()">Enregistrer</button>`;
-  if(editing)h+=`<button class="btn alt" onclick="dupTx()">Dupliquer</button><button class="btn danger" onclick="delTx('${editing}')">Supprimer</button>`;
+  if(editing)h+=`<button class="btn alt" onclick="saveTx(true)">Dupliquer</button><button class="btn danger" onclick="delTx('${editing}')">Supprimer</button>`;
   openSheet(h);dateLbl();
 }
 function setSign(s){sign=s;sheet.querySelectorAll('.signs button').forEach(b=>b.classList.toggle('on',(b.classList.contains('m')&&s<0)||(b.classList.contains('p')&&s>0)))}
 function signFromInput(el){const v=el.value.trim();if(v.startsWith('-')){setSign(-1);el.value=v.slice(1)}else if(v.startsWith('+')){setSign(1);el.value=v.slice(1)}}
-function switchMode(m){const amt=num(val('f_amt'));openTxForm(m,{id:editing,ok:fOk,amount:isNaN(amt)?null:(m==='move'?sign*amt:amt),note:val('f_note'),date:val('f_date'),env:picked('env')})}
+function switchMode(m){const amt=num(val('f_amt'));openTxForm(m,{id:editing,ok:fOk,amount:isNaN(amt)?null:(m==='move'?sign*amt:amt),note:val('f_note'),date:val('f_date'),env:picked('env')||undefined})}
 function saveTx(asNew){
   let amount=num(val('f_amt'));
   if(isNaN(amount)||amount===0)return toast('Montant ?');
   amount=Math.abs(amount);
   const t={id:(!asNew&&editing)||uid(),ts:Date.now(),type:txMode,date:val('f_date')||today(),note:val('f_note').trim()};
-  if(txMode==='move'){t.amount=sign*amount;t.env=picked('env')||null;t.acc=picked('acc')||null;t.ok=!!(fOk&&t.acc);if(!t.env&&!t.acc)return toast('Choisis une enveloppe ou un compte')}
+  if(txMode==='move'){t.amount=sign*amount;t.env=picked('env');t.ok=fOk;if(!t.env)return toast('Choisis une enveloppe')}
   else{t.amount=amount;t.env=picked('env');t.env2=picked('env2');if(!t.env||!t.env2)return toast('Choisis les deux enveloppes');if(t.env===t.env2)return toast('Deux enveloppes différentes')}
   if(editing&&!asNew){const i=S.tx.findIndex(x=>x.id===editing);if(i>=0){t.ts=S.tx[i].ts;S.tx[i]=t}}else S.tx.push(t);
   save();closeSheet();month=t.date.slice(0,7);render();toast(asNew?'Dupliqué ✓':'Enregistré ✓');
 }
-function dupTx(){saveTx(true)}
-function toggleOk(id){const t=S.tx.find(x=>x.id===id);if(!t)return;t.ok=!t.ok;save();render();if(ov.classList.contains('show')&&curSheet)curSheet();toast(t.ok?'Débité ✓':'Remis à débiter')}
-let curSheet=null;
 let delArm=0;function confirmDel(){if(Date.now()-delArm<2500)return true;delArm=Date.now();toast('Appuie encore pour confirmer');return false}
 function delTx(id){if(!confirmDel())return;S.tx=S.tx.filter(t=>t.id!==id);save();closeSheet();render();toast('Supprimé')}
 function openTx(id){const t=S.tx.find(x=>x.id===id);if(t)openTxForm(t.type,t)}
+function toggleOk(id){const t=S.tx.find(x=>x.id===id);if(!t)return;t.ok=!t.ok;save();render();if(ov.classList.contains('show')&&curSheet)curSheet();toast(t.ok?'Débité ✓':'Remis à débiter')}
 
 function openEnv(id){
   curSheet=()=>openEnv(id);
-  const e=envById(id),b=envBal(id,month);
-  const list=S.tx.filter(t=>inMonth(t,month)&&(t.env===id||t.env2===id));
-  openSheet(`<div class="ehead" style="background:${e.color}"><div class="n">${esc(e.name)} · <span style="text-transform:capitalize">${monthLbl(month)}</span></div><div class="b">${fmt(b)}</div>${e.monthly?`<div class="n">Départ du mois : ${fmt(e.monthly)}</div>`:''}</div>
+  const e=envById(id),tir=isTir(e),b=envBal(id,month,true),p=envBal(id,month,false);
+  const todo=S.tx.filter(t=>t.type==='move'&&t.env===id&&!t.ok);
+  const mlist=S.tx.filter(t=>inMonth(t,month)&&(t.env===id||t.env2===id));
+  const info=tir?`Tirelire · initial ${fmt(+e.initial||0)}`:`Remise à zéro chaque mois${e.monthly?' · départ '+fmt(e.monthly):''}`;
+  openSheet(`<div class="ehead" style="background:${e.color}"><div class="n">${esc(e.name)} · <span style="text-transform:capitalize">${monthLbl(month)}</span></div><div class="b">${fmt(b)}</div><div class="n">${info}${p!==b?' · prévu '+fmt(p):''}</div></div>
   <div class="acts">
    <button onclick="openTxForm('move',{env:'${id}',sign:-1})"><span>➖</span>Sortie</button>
    <button onclick="openTxForm('move',{env:'${id}',sign:1})"><span>➕</span>Entrée</button>
    <button onclick="openTxForm('transfer',{env:'${id}'})"><span>➡️</span>Virement</button>
-   <button onclick="editEnv('${id}')"><span>✏️</span>Modifier</button>
-  </div>${txList(list)}`);
+   <button onclick="${tir?`setTirBal('${id}')`:`editEnv('${id}')`}"><span>${tir?'🎯':'✏️'}</span>${tir?'Ajuster':'Modifier'}</button>
+  </div>${todo.length?`<div class="sec">À débiter (${todo.length})</div>`+txList(todo):''}<div class="sec">Ce mois-ci</div>${txList(mlist)}
+  ${tir?`<button class="btn alt" onclick="editEnv('${id}')">✏️ Modifier la tirelire</button>`:''}`);
 }
-function openAcc(id){
-  curSheet=()=>openAcc(id);
-  const a=accById(id);
-  openSheet(`<div class="ehead" style="background:${a.color}"><div class="n">${esc(a.name)}</div><div class="b">${fmt(accOk(id))}</div><div class="n">Montant initial ${fmt(+a.initial||0)} · prévu ${fmt(accBal(id))}</div></div>
-  <div class="acts" style="grid-template-columns:1fr 1fr">
-   <button onclick="openTxForm('move',{acc:'${id}',env:null,sign:1})"><span>💶</span>Entrée</button>
-   <button onclick="setAccBal('${id}')"><span>🎯</span>Ajuster le solde</button>
-  </div>${(()=>{const todo=S.tx.filter(t=>t.acc===id&&t.type==='move'&&!t.ok);return (todo.length?`<div class="sec">À débiter (${todo.length})</div>`+txList(todo):'')+`<div class="sec">Ce mois-ci</div>`+txList(S.tx.filter(t=>t.acc===id&&inMonth(t,month)))})()}`);
+function setTirBal(id){
+  const e=envById(id);
+  openSheet(`<h2>Solde réel de ${esc(e.name)}</h2><p class="hint">Mets le solde réel aujourd'hui. Le montant initial est corrigé pour que le solde pointé soit égal, sans créer de mouvement.</p>
+  <input class="in amt" id="f_bal" inputmode="decimal" value="${String(envBal(id,today().slice(0,7),true).toFixed(2)).replace('.',',')}" autofocus>
+  <button class="btn" onclick="doSetTir('${id}')">Valider</button>`);
 }
-function setAccBal(id){
-  const a=accById(id);
-  openSheet(`<h2>Solde réel de ${esc(a.name)}</h2><p class="hint">Mets le solde affiché par la banque. Le montant initial est corrigé pour que le solde pointé soit égal, sans créer de mouvement.</p>
-  <input class="in amt" id="f_bal" inputmode="decimal" value="${String(accOk(id).toFixed(2)).replace('.',',')}" autofocus>
-  <button class="btn" onclick="doSetAcc('${id}')">Valider</button>`);
-}
-function doSetAcc(id){const v=num(val('f_bal'));if(isNaN(v))return toast('Montant ?');const a=accById(id);a.initial=Math.round(((+a.initial||0)+v-accOk(id))*100)/100;save();closeSheet();render();toast('Solde corrigé ✓')}
+function doSetTir(id){const v=num(val('f_bal'));if(isNaN(v))return toast('Montant ?');const e=S.envelopes.find(x=>x.id===id);e.initial=Math.round(((+e.initial||0)+v-envBal(id,today().slice(0,7),true))*100)/100;save();closeSheet();render();toast('Solde corrigé ✓')}
 
 function colorPick(sel){return `<div class="colors">`+COLORS.map(c=>`<button type="button" class="${c===sel?'on':''}" style="background:${c}" data-c="${c}" onclick="this.parentNode.querySelectorAll('button').forEach(b=>b.classList.remove('on'));this.classList.add('on')"></button>`).join('')+'</div>'}
 const pickedColor=()=>{const b=sheet.querySelector('.colors button.on');return b?b.dataset.c:COLORS[0]};
-function editEnv(id){
-  const e=id?envById(id):{name:'',color:COLORS[S.envelopes.length%COLORS.length],monthly:0};
-  openSheet(`<h2>${id?'Modifier':'Nouvelle'} enveloppe</h2><label class="fl">Nom</label><input class="in" id="f_name" value="${esc(e.name)}">
-  <label class="fl">Montant au 1er de chaque mois</label><input class="in" id="f_mon" inputmode="decimal" placeholder="0,00" value="${e.monthly?String(e.monthly).replace('.',','):''}">
-  <p class="hint">Laisse vide pour repartir de 0 € chaque mois. Mets ton budget (ex. 400 pour les courses) pour repartir de ce montant.</p>
+let fKind='mois';
+function kindUI(){sheet.querySelectorAll('.kseg button').forEach(b=>b.classList.toggle('on',b.dataset.k===fKind));
+  sheet.querySelector('#k_mois').style.display=fKind==='mois'?'':'none';sheet.querySelector('#k_tir').style.display=fKind==='tirelire'?'':'none'}
+function editEnv(id,kind){
+  const e=id?envById(id):{name:'',color:COLORS[S.envelopes.length%COLORS.length],kind:kind||'mois',monthly:0,initial:0};
+  fKind=e.kind||'mois';
+  const v=x=>x?String(x).replace('.',','):'';
+  openSheet(`<h2>${id?'Modifier':(fKind==='tirelire'?'Nouvelle tirelire':'Nouvelle enveloppe')}</h2><label class="fl">Nom</label><input class="in" id="f_name" value="${esc(e.name)}">
+  <label class="fl">Type</label>
+  <div class="seg kseg"><button type="button" data-k="mois" onclick="fKind='mois';kindUI()">Remise à zéro chaque mois</button><button type="button" data-k="tirelire" onclick="fKind='tirelire';kindUI()">Tirelire</button></div>
+  <div id="k_mois"><label class="fl">Montant au 1er de chaque mois</label><input class="in" id="f_mon" inputmode="decimal" placeholder="0,00" value="${v(e.monthly)}">
+  <p class="hint">Laisse vide pour repartir de 0 € chaque mois.</p></div>
+  <div id="k_tir"><label class="fl">Montant initial</label><input class="in" id="f_ini" inputmode="decimal" placeholder="0,00" value="${v(e.initial)}">
+  <p class="hint">Une tirelire n'est jamais remise à zéro. Les mouvements cochés « débité » se déduisent de ce montant.</p></div>
   <label class="fl">Couleur</label>${colorPick(e.color)}
   <button class="btn" onclick="saveEnv('${id||''}')">Enregistrer</button>
-  ${id?`<button class="btn danger" onclick="delEnv('${id}')">Supprimer l'enveloppe</button>`:''}`);
+  ${id?`<button class="btn danger" onclick="delEnv('${id}')">Supprimer</button>`:''}`);
+  kindUI();
 }
-function saveEnv(id){const n=val('f_name').trim();if(!n)return toast('Nom ?');const m=num(val('f_mon'));const monthly=isNaN(m)?0:m;
-  if(id){const e=S.envelopes.find(x=>x.id===id);e.name=n;e.color=pickedColor();e.monthly=monthly}else S.envelopes.push({id:uid(),name:n,color:pickedColor(),monthly});save();closeSheet();render()}
+function saveEnv(id){const n=val('f_name').trim();if(!n)return toast('Nom ?');const m=num(val('f_mon')),i=num(val('f_ini'));
+  const d={name:n,color:pickedColor(),kind:fKind,monthly:isNaN(m)?0:m,initial:isNaN(i)?0:i};
+  if(id)Object.assign(S.envelopes.find(x=>x.id===id),d);else S.envelopes.push({id:uid(),...d});save();closeSheet();render()}
 function delEnv(id){if(!confirmDel())return;S.envelopes=S.envelopes.filter(e=>e.id!==id);save();closeSheet();render()}
-function editAcc(id){
-  const a=id?accById(id):{name:'',color:'#3b6cf6',initial:0};
-  openSheet(`<h2>${id?'Modifier':'Nouveau'} compte</h2><label class="fl">Nom</label><input class="in" id="f_name" value="${esc(a.name)}">
-  <label class="fl">Montant initial</label><input class="in" id="f_init" inputmode="decimal" placeholder="0,00" value="${id?String(+a.initial||0).replace('.',','):''}">
-  <p class="hint">Les mouvements cochés « débité » se déduisent de ce montant.</p>
-  <label class="fl">Couleur</label>${colorPick(a.color)}
-  <button class="btn" onclick="saveAcc('${id||''}')">Enregistrer</button>
-  ${id&&S.accounts.length>1?`<button class="btn danger" onclick="delAcc('${id}')">Supprimer le compte</button>`:''}`);
-}
-function saveAcc(id){const n=val('f_name').trim();if(!n)return toast('Nom ?');const i0=num(val('f_init'));if(id){const a=accById(id);a.name=n;a.color=pickedColor();if(!isNaN(i0))a.initial=i0}else{const i=i0;S.accounts.push({id:uid(),name:n,color:pickedColor(),initial:isNaN(i)?0:i})}save();closeSheet();render()}
-function delAcc(id){if(!confirmDel())return;S.accounts=S.accounts.filter(a=>a.id!==id);S.tx.forEach(t=>{if(t.acc===id)t.acc=null});save();closeSheet();render()}
 
 async function exportData(){
   const data=JSON.stringify(S,null,1),filename=`budget-sauvegarde-${today()}.json`;
@@ -478,7 +484,7 @@ async function exportData(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();a.remove();
   toast('Sauvegarde exportée ✓');
 }
-function importData(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.envelopes||!d.accounts||!d.tx)throw 0;S=migrate(d);save();render();toast('Sauvegarde restaurée ✓')}catch(e){toast('Fichier invalide')}inp.value=''};r.readAsText(f)}
+function importData(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.envelopes||!d.tx)throw 0;S=migrate(d);save();render();toast('Sauvegarde restaurée ✓')}catch(e){toast('Fichier invalide')}inp.value=''};r.readAsText(f)}
 function resetAll(){if(!confirmDel())return;S=seed();save();render();toast('Remis à zéro')}
 
 /* ---- mise à jour (appli installée) ---- */
@@ -486,28 +492,32 @@ let swReg=null;
 async function initSW(){
   try{
     if(!('serviceWorker' in navigator)||(location.protocol!=='https:'&&location.hostname!=='localhost')||window.self!==window.top)return;
-    swReg=await navigator.serviceWorker.register('sw.js');
-    const watch=w=>{if(!w)return;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)document.getElementById('upd').classList.add('show')})};
-    if(swReg.waiting&&navigator.serviceWorker.controller)document.getElementById('upd').classList.add('show');
+    swReg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
+    setTimeout(()=>swReg.update().catch(()=>{}),3000);
+    const show=()=>document.getElementById('upd').classList.add('show');
+    const watch=w=>{if(!w)return;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)show()})};
+    if(swReg.waiting&&navigator.serviceWorker.controller)show();
     swReg.addEventListener('updatefound',()=>watch(swReg.installing));
-    let reloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!reloading){reloading=true;location.reload()}});
+    const hadCtrl=!!navigator.serviceWorker.controller;let reloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadCtrl&&!reloading){reloading=true;(saveUI(),location.reload())}});
     if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
   }catch(e){}
 }
-function applyUpdate(){if(swReg&&swReg.waiting)swReg.waiting.postMessage('skip');else location.reload()}
+function applyUpdate(){if(swReg&&swReg.waiting)swReg.waiting.postMessage('skip');else (saveUI(),location.reload())}
 async function checkUpdate(){
   toast('Recherche de mise à jour…');
   try{
     if(swReg){await swReg.update();if(swReg.waiting){applyUpdate();return}
       if(swReg.installing){await new Promise(r=>{const w=swReg.installing;w.addEventListener('statechange',()=>{if(w.state==='installed'||w.state==='redundant')r()})});if(swReg.waiting){applyUpdate();return}}}
     if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}
+    await Promise.all(['./','index.html','sw.js'].map(f=>fetch(f,{cache:'reload'}).catch(()=>{})));
   }catch(e){}
-  setTimeout(()=>location.reload(),400);
+  setTimeout(()=>(saveUI(),location.reload()),400);
 }
 
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0)});
 document.getElementById('fab').onclick=()=>openTxForm('move',{sign:-1});
 render();
+if(uiY)requestAnimationFrame(()=>window.scrollTo(0,uiY));
 cloudInit();
 initSW();
 </script>

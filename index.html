@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-title" content="Budget">
 <title>Budget</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="logo-192.png">
+<link rel="apple-touch-icon" href="logo-192.png">
 <style>
 :root{
   --bg:#f3f1fa; --card:#fff; --ink:#1c1830; --mute:#7a7591; --line:#e6e2f2;
@@ -18,10 +18,10 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-body{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 input,select{font:inherit;color:inherit}
-.top{background:var(--grad);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 26px;border-radius:0 0 28px 28px;box-shadow:0 10px 30px -12px #5b2be088}
+.top{background:var(--grad);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 18px;border-radius:0 0 28px 28px;box-shadow:0 10px 30px -12px #5b2be088}
 .top h1{margin:0;font-size:18px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;gap:8px}
 .hero{margin-top:14px}
 .hero .lbl{font-size:13px;opacity:.85}
@@ -39,16 +39,16 @@ input,select{font:inherit;color:inherit}
 .card{background:var(--card);border-radius:18px;padding:14px;box-shadow:0 2px 8px -4px #2a1f6022}
 .chart svg{width:100%;height:130px;display:block}
 .chart .leg{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:4px}
-.fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;background:var(--grad);color:#fff;font-size:32px;box-shadow:0 10px 24px -6px #5b2be0aa;z-index:5}
+.navfab{flex:none!important;width:60px;height:60px;border-radius:50%!important;background:var(--grad)!important;color:#fff!important;font-size:32px!important;font-weight:300;line-height:1;align-self:center;margin:-26px 6px 0;padding:0!important;display:grid!important;place-items:center;box-shadow:0 8px 20px -6px #5b2be0aa,0 0 0 5px #fff}
+.fab-old{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;background:var(--grad);color:#fff;font-size:32px;box-shadow:0 10px 24px -6px #5b2be0aa;z-index:5}
 .nav{position:fixed;left:0;right:0;bottom:0;background:#fff;display:flex;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
 .nav button{flex:1;padding:9px 0 8px;font-size:11px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:3px}
 .nav button .ic{width:34px;height:26px;border-radius:9px;display:grid;place-items:center;font-size:16px}
 .nav button.on{color:var(--ink);font-weight:700}
 .nav button.on .ic{color:#fff}
-.nav button:nth-child(1).on .ic{background:linear-gradient(135deg,#5b2be0,#3b6cf6)}
-.nav button:nth-child(2).on .ic{background:linear-gradient(135deg,#ff5e7e,#ff9a3d)}
-.nav button:nth-child(3).on .ic{background:linear-gradient(135deg,#00b4d8,#3b6cf6)}
-.nav button:nth-child(4).on .ic{background:linear-gradient(135deg,#a23be0,#ff5e7e)}
+.nav button[data-v=budget].on .ic{background:linear-gradient(135deg,#5b2be0,#3b6cf6)}
+.nav button[data-v=hist].on .ic{background:linear-gradient(135deg,#ff5e7e,#ff9a3d)}
+.nav button[data-v=set].on .ic{background:linear-gradient(135deg,#00b4d8,#3b6cf6)}
 .tx{display:flex;gap:10px;align-items:center;padding:11px 4px;border-bottom:1px solid var(--line)}
 .tx:last-child{border-bottom:0}
 .tx .dot{width:10px;height:38px;border-radius:5px;flex:none}
@@ -140,8 +140,8 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 </head>
 <body>
 <div class="top">
-  <h1>💰 Budget</h1>
-  <div class="hero">
+  <h1><img src="logo-192.png" alt="" style="width:28px;height:28px;border-radius:8px;box-shadow:0 2px 6px #0003">Budget</h1>
+  <div class="hero" style="display:none">
     <div class="lbl">Balance (pointée)</div>
     <div class="big" id="bal">0,00 €</div>
     <div class="sub"><span>À débiter : <b id="toDeb">0</b></span><span>Prévisionnel : <b id="prev">0</b></span></div>
@@ -152,9 +152,9 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 
 <main class="wrap" id="view"></main>
 
-<button class="fab" id="fab" aria-label="Nouveau mouvement">+</button>
 <nav class="nav">
   <button data-v="budget" class="on"><span class="ic">✉️</span>Budget</button>
+  <button class="navfab" id="fab" aria-label="Nouveau mouvement">+</button>
   <button data-v="hist"><span class="ic">🧾</span>Historique</button>
   <button data-v="set"><span class="ic">⚙️</span>Réglages</button>
 </nav>
@@ -165,7 +165,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 
 <script>
 const KEY='budget-enveloppes-v1';
-const APP_VERSION='2.3';
+const APP_VERSION='2.6';
 const COLORS=['#ff8fa3','#8b3dff','#2ee6b0','#ffb300','#2cb5f0','#ff1aa1','#ff6b3d','#3b6cf6','#00c2c7','#c13de0','#ff4d6d','#6b7cff','#f5c400','#1aa3ff','#e05aa0','#8a8aa8'];
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -328,7 +328,7 @@ function render(){
   document.getElementById('mLbl').textContent=monthLbl(month);
   document.getElementById('mLbl').style.textTransform='capitalize';
   document.querySelector('.top .mhead').style.display=view==='set'?'none':'flex';
-  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+  document.querySelectorAll('.nav button[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   document.getElementById('view').innerHTML=({budget:vBudget,hist:vHist,set:vSet})[view]();
   if(view==='set')setCloudState(cloudStateNow);
   saveUI();
@@ -488,8 +488,9 @@ function toggleOk(id){const t=S.tx.find(x=>x.id===id);if(!t)return;t.ok=!t.ok;sa
 function openEnv(id){
   curSheet=()=>openEnv(id);
   const e=envById(id),tir=isTir(e),b=envBal(id,month,true),p=envBal(id,month,false);
-  const mlist=S.tx.filter(t=>inMonth(t,month)&&(t.env===id||t.env2===id));
-  const old=S.tx.filter(t=>t.type==='move'&&t.env===id&&!t.ok&&t.date<month+'-01');
+  const end=monthEnd(month);
+  const todo=S.tx.filter(t=>t.type==='move'&&t.env===id&&!t.ok&&t.date<=end);
+  const done=S.tx.filter(t=>inMonth(t,month)&&((t.type==='move'&&t.env===id&&t.ok)||(t.type==='transfer'&&(t.env===id||t.env2===id))));
   const info=tir?`Tirelire · initial ${fmt(+e.initial||0)}`:`Remise à zéro chaque mois${e.monthly?' · départ '+fmt(e.monthly):''}`;
   openSheet(`<div class="ehead" style="background:${e.color}"><div class="n">${esc(e.name)} · <span style="text-transform:capitalize">${monthLbl(month)}</span></div><div class="n" style="opacity:.85">Solde pointé</div><div class="b">${fmt(b)}</div>${p!==b?`<div class="n">À débiter ${sfmt(p-b)} · ensuite ${fmt(p)}</div>`:''}<div class="n" style="opacity:.85;font-size:13px">${info}</div></div>
   <div class="acts">
@@ -497,7 +498,7 @@ function openEnv(id){
    <button onclick="openTxForm('move',{env:'${id}',sign:1})"><span>➕</span>Entrée</button>
    <button onclick="openTxForm('transfer',{env:'${id}'})"><span>➡️</span>Virement</button>
    <button onclick="${tir?`setTirBal('${id}')`:`editEnv('${id}')`}"><span>${tir?'🎯':'✏️'}</span>${tir?'Ajuster':'Modifier'}</button>
-  </div><div class="mnote" style="margin-top:8px">Touche un mouvement pour le modifier ou le supprimer. Coche le rond quand il est débité.</div>${old.length?`<div class="sec">Encore à débiter des mois précédents</div>`+txList(old):''}<div class="sec">Mouvements du mois</div>${txList(mlist)}
+  </div><div class="mnote" style="margin-top:8px">Touche un mouvement pour le modifier ou le supprimer. Coche le rond quand il est débité.</div><div class="sec">À cocher (${todo.length})</div>${txList(todo,'Tout est débité ✓')}${done.length?`<div class="sec">Débités ce mois-ci (${done.length})</div>`+txList(done):''}
   <div class="sec">Fixes chaque mois (${fixedOf(e).length})<button onclick="editFixed('${id}')">+ Ajouter</button></div>
   <div class="card">${fixedOf(e).length?fixedOf(e).map(f=>`<div class="row" onclick="editFixed('${id}','${f.id}')" style="cursor:pointer"><div class="f">${esc(f.note||'Sans nom')}<div style="font-weight:400;font-size:12px;color:var(--mute)">le ${f.day} de chaque mois</div></div><b class="${f.amount<0?'neg':'pos'}" style="white-space:nowrap">${sfmt(f.amount)}</b><button class="s">✏️</button></div>`).join(''):'<div class="empty">Aucun mouvement fixe. Ajoute ceux qui reviennent tous les mois : ils apparaîtront tout seuls, à cocher quand ils sont débités.</div>'}</div>
   ${tir?`<button class="btn alt" onclick="editEnv('${id}')">✏️ Modifier la tirelire</button>`:''}`);
@@ -621,7 +622,7 @@ document.addEventListener('touchend',e=>{if(!sOk)return;const t=e.changedTouches
   const i=PAGES.indexOf(view),j=i+(dx<0?1:-1);if(j<0||j>=PAGES.length)return;
   view=PAGES[j];render();window.scrollTo(0,0);
   const v=document.getElementById('view');v.style.animation='none';v.offsetHeight;v.style.animation=(dx<0?'slL':'slR')+' .22s ease'},{passive:true});
-document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0)});
+document.querySelectorAll('.nav button[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0)});
 document.getElementById('fab').onclick=()=>openTxForm('move',{sign:-1});
 render();
 if(uiY)requestAnimationFrame(()=>window.scrollTo(0,uiY));

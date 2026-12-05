@@ -160,7 +160,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 
 <script>
 const KEY='budget-enveloppes-v1';
-const APP_VERSION='1.8';
+const APP_VERSION='1.9';
 const COLORS=['#ff8fa3','#8b3dff','#2ee6b0','#ffb300','#2cb5f0','#ff1aa1','#ff6b3d','#3b6cf6','#00c2c7','#c13de0','#ff4d6d','#6b7cff','#f5c400','#1aa3ff','#e05aa0','#8a8aa8'];
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -358,7 +358,7 @@ function vSet(){
   <button class="btn" onclick="exportData()">⬇️ Exporter une sauvegarde</button>
   <button class="btn alt" onclick="document.getElementById('imp').click()">⬆️ Restaurer une sauvegarde</button>
   <input type="file" id="imp" accept=".json,application/json" hidden onchange="importData(this)">
-  <button class="btn danger" onclick="resetAll()">Tout effacer</button></div>`;
+  <button class="btn danger" onclick="resetAll(this)">Tout effacer</button></div>`;
   return h;
 }
 function moveEnv(id,d){const L=S.envelopes,i=L.findIndex(e=>e.id===id),k=isTir(L[i]);let j=i+d;while(j>=0&&j<L.length&&isTir(L[j])!==k)j+=d;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];save();render()}
@@ -406,7 +406,7 @@ function openTxForm(mode,p={}){
   }
   h+=`<label class="fl">Note</label><input class="in" id="f_note" placeholder="Facultatif" value="${esc(p.note||'')}">`+dateField(p.date||defDate())+
   `<button class="btn" onclick="saveTx()">Enregistrer</button>`;
-  if(editing)h+=`<button class="btn alt" onclick="saveTx(true)">Dupliquer</button><button class="btn danger" onclick="delTx('${editing}')">Supprimer</button>`;
+  if(editing)h+=`<button class="btn alt" onclick="saveTx(true)">Dupliquer</button><button class="btn danger" onclick="delTx('${editing}',this)">🗑 Supprimer ce mouvement</button>`;
   openSheet(h);dateLbl();
 }
 function setSign(s){sign=s;sheet.querySelectorAll('.signs button').forEach(b=>b.classList.toggle('on',(b.classList.contains('m')&&s<0)||(b.classList.contains('p')&&s>0)))}
@@ -422,24 +422,29 @@ function saveTx(asNew){
   if(editing&&!asNew){const i=S.tx.findIndex(x=>x.id===editing);if(i>=0){t.ts=S.tx[i].ts;S.tx[i]=t}}else S.tx.push(t);
   save();closeSheet();month=t.date.slice(0,7);render();toast(asNew?'Dupliqué ✓':'Enregistré ✓');
 }
-let delArm=0;function confirmDel(){if(Date.now()-delArm<2500)return true;delArm=Date.now();toast('Appuie encore pour confirmer');return false}
-function delTx(id){if(!confirmDel())return;S.tx=S.tx.filter(t=>t.id!==id);save();closeSheet();render();toast('Supprimé')}
+function confirmDel(btn){
+  if(!btn)return true;
+  if(btn.dataset.armed==='1')return true;
+  btn.dataset.armed='1';const old=btn.textContent;btn.textContent='⚠️ Appuie encore pour confirmer';btn.style.background='var(--neg)';btn.style.color='#fff';
+  setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent=old;btn.style.background='';btn.style.color=''}},4000);
+  return false}
+function delTx(id,btn){if(!confirmDel(btn))return;S.tx=S.tx.filter(t=>t.id!==id);save();closeSheet();render();toast('Supprimé')}
 function openTx(id){const t=S.tx.find(x=>x.id===id);if(t)openTxForm(t.type,t)}
 function toggleOk(id){const t=S.tx.find(x=>x.id===id);if(!t)return;t.ok=!t.ok;save();render();if(ov.classList.contains('show')&&curSheet)curSheet();toast(t.ok?'Débité ✓':'Remis à débiter')}
 
 function openEnv(id){
   curSheet=()=>openEnv(id);
   const e=envById(id),tir=isTir(e),b=envBal(id,month,true),p=envBal(id,month,false);
-  const todo=S.tx.filter(t=>t.type==='move'&&t.env===id&&!t.ok);
   const mlist=S.tx.filter(t=>inMonth(t,month)&&(t.env===id||t.env2===id));
+  const old=S.tx.filter(t=>t.type==='move'&&t.env===id&&!t.ok&&t.date<month+'-01');
   const info=tir?`Tirelire · initial ${fmt(+e.initial||0)}`:`Remise à zéro chaque mois${e.monthly?' · départ '+fmt(e.monthly):''}`;
-  openSheet(`<div class="ehead" style="background:${e.color}"><div class="n">${esc(e.name)} · <span style="text-transform:capitalize">${monthLbl(month)}</span></div><div class="b">${fmt(b)}</div><div class="n">${info}${p!==b?' · prévu '+fmt(p):''}</div></div>
+  openSheet(`<div class="ehead" style="background:${e.color}"><div class="n">${esc(e.name)} · <span style="text-transform:capitalize">${monthLbl(month)}</span></div><div class="n" style="opacity:.85">Solde pointé</div><div class="b">${fmt(b)}</div>${p!==b?`<div class="n">À débiter ${sfmt(p-b)} · ensuite ${fmt(p)}</div>`:''}<div class="n" style="opacity:.85;font-size:13px">${info}</div></div>
   <div class="acts">
    <button onclick="openTxForm('move',{env:'${id}',sign:-1})"><span>➖</span>Sortie</button>
    <button onclick="openTxForm('move',{env:'${id}',sign:1})"><span>➕</span>Entrée</button>
    <button onclick="openTxForm('transfer',{env:'${id}'})"><span>➡️</span>Virement</button>
    <button onclick="${tir?`setTirBal('${id}')`:`editEnv('${id}')`}"><span>${tir?'🎯':'✏️'}</span>${tir?'Ajuster':'Modifier'}</button>
-  </div>${todo.length?`<div class="sec">À débiter (${todo.length})</div>`+txList(todo):''}<div class="sec">Ce mois-ci</div>${txList(mlist)}
+  </div><div class="mnote" style="margin-top:8px">Touche un mouvement pour le modifier ou le supprimer. Coche le rond quand il est débité.</div>${old.length?`<div class="sec">Encore à débiter des mois précédents</div>`+txList(old):''}<div class="sec">Mouvements du mois</div>${txList(mlist)}
   ${tir?`<button class="btn alt" onclick="editEnv('${id}')">✏️ Modifier la tirelire</button>`:''}`);
 }
 function setTirBal(id){
@@ -468,13 +473,13 @@ function editEnv(id,kind){
   <p class="hint">Une tirelire n'est jamais remise à zéro. Les mouvements cochés « débité » se déduisent de ce montant.</p></div>
   <label class="fl">Couleur</label>${colorPick(e.color)}
   <button class="btn" onclick="saveEnv('${id||''}')">Enregistrer</button>
-  ${id?`<button class="btn danger" onclick="delEnv('${id}')">Supprimer</button>`:''}`);
+  ${id?`<button class="btn danger" onclick="delEnv('${id}',this)">🗑 Supprimer</button>`:''}`);
   kindUI();
 }
 function saveEnv(id){const n=val('f_name').trim();if(!n)return toast('Nom ?');const m=num(val('f_mon')),i=num(val('f_ini'));
   const d={name:n,color:pickedColor(),kind:fKind,monthly:isNaN(m)?0:m,initial:isNaN(i)?0:i};
   if(id)Object.assign(S.envelopes.find(x=>x.id===id),d);else S.envelopes.push({id:uid(),...d});save();closeSheet();render()}
-function delEnv(id){if(!confirmDel())return;S.envelopes=S.envelopes.filter(e=>e.id!==id);save();closeSheet();render()}
+function delEnv(id,btn){if(!confirmDel(btn))return;S.envelopes=S.envelopes.filter(e=>e.id!==id);save();closeSheet();render()}
 
 async function exportData(){
   const data=JSON.stringify(S,null,1),filename=`budget-sauvegarde-${today()}.json`;
@@ -485,7 +490,7 @@ async function exportData(){
   toast('Sauvegarde exportée ✓');
 }
 function importData(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.envelopes||!d.tx)throw 0;S=migrate(d);save();render();toast('Sauvegarde restaurée ✓')}catch(e){toast('Fichier invalide')}inp.value=''};r.readAsText(f)}
-function resetAll(){if(!confirmDel())return;S=seed();save();render();toast('Remis à zéro')}
+function resetAll(btn){if(!confirmDel(btn))return;S=seed();save();render();toast('Remis à zéro')}
 
 /* ---- mise à jour (appli installée) ---- */
 let swReg=null;

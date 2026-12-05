@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-title" content="Budget">
 <title>Budget</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="logo-192.png">
-<link rel="apple-touch-icon" href="logo-192.png">
+<link rel="icon" href="logo-a-192.png">
+<link rel="apple-touch-icon" href="logo-a-192.png">
 <style>
 :root{
   --bg:#f3f1fa; --card:#fff; --ink:#1c1830; --mute:#7a7591; --line:#e6e2f2;
@@ -139,7 +139,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 </head>
 <body>
 <div class="top">
-  <h1><img src="logo-192.png" alt="" style="width:28px;height:28px;border-radius:8px;box-shadow:0 2px 6px #0003">Budget</h1>
+  <h1><img src="logo-a-192.png" alt="" style="width:28px;height:28px;border-radius:8px;box-shadow:0 2px 6px #0003">Budget</h1>
   <div class="hero" style="display:none">
     <div class="lbl">Balance (pointée)</div>
     <div class="big" id="bal">0,00 €</div>
@@ -164,7 +164,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 
 <script>
 const KEY='budget-enveloppes-v1';
-const APP_VERSION='2.7';
+const APP_VERSION='2.8';
 const COLORS=['#ff8fa3','#8b3dff','#2ee6b0','#ffb300','#2cb5f0','#ff1aa1','#ff6b3d','#3b6cf6','#00c2c7','#c13de0','#ff4d6d','#6b7cff','#f5c400','#1aa3ff','#e05aa0','#8a8aa8'];
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;

@@ -160,7 +160,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 
 <script>
 const KEY='budget-enveloppes-v1';
-const APP_VERSION='1.9';
+const APP_VERSION='2.0';
 const COLORS=['#ff8fa3','#8b3dff','#2ee6b0','#ffb300','#2cb5f0','#ff1aa1','#ff6b3d','#3b6cf6','#00c2c7','#c13de0','#ff4d6d','#6b7cff','#f5c400','#1aa3ff','#e05aa0','#8a8aa8'];
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -199,6 +199,22 @@ let S;
 function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!S||!S.envelopes)S=seed();S=migrate(S)}
 function save(){S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}cloudSave()}
 load();
+
+/* ---- mouvements fixes : recréés automatiquement chaque mois ---- */
+const fixedOf=e=>e.fixed||(e.fixed=[]);
+function fixDate(m,day){const last=+monthEnd(m).slice(8);return `${m}-${String(Math.min(day||1,last)).padStart(2,'0')}`}
+function nextMonth(m){let [y,mm]=m.split('-').map(Number);mm++;if(mm>12){mm=1;y++}return `${y}-${String(mm).padStart(2,'0')}`}
+function ensureFixed(){
+  const cur=today().slice(0,7);let changed=false;
+  for(const e of S.envelopes)for(const f of (e.fixed||[])){
+    for(let m=f.from;m<=cur;m=nextMonth(m)){
+      if((f.skip||[]).includes(m))continue;
+      if(S.tx.some(t=>t.fixId===f.id&&inMonth(t,m)))continue;
+      S.tx.push({id:uid(),ts:Date.now(),type:'move',amount:f.amount,env:e.id,note:f.note,date:fixDate(m,f.day),ok:false,fixId:f.id});changed=true;
+    }
+  }
+  if(changed)save();
+}
 
 /* ---- sauvegarde en ligne (aperçu Claude uniquement) ---- */
 let cloud=null,cloudTimer=null,cloudBusy=false,cloudAgain=false,lastSent={},cloudStateNow='off';
@@ -281,6 +297,7 @@ const monthLbl=m=>{const [y,mm]=m.split('-').map(Number);return new Date(y,mm-1,
 const monthEnd=m=>{const [y,mm]=m.split('-').map(Number);return iso(new Date(y,mm,0))};
 function shiftM(d){let [y,m]=month.split('-').map(Number);m+=d;if(m<1){m=12;y--}if(m>12){m=1;y++}month=`${y}-${String(m).padStart(2,'0')}`;render()}
 function render(){
+  ensureFixed();
   const cur=month===today().slice(0,7);
   const [i,o]=monthIO(month);
   const ok=sumBal(month,true),pv=sumBal(month,false);
@@ -316,7 +333,7 @@ function vBudget(){
 function txLine(t){
   const e=envById(t.env),e2=envById(t.env2);const nt=t.note?esc(t.note):'';let t1,t2,v,col,ck='';
   if(t.type==='move'){col=e?e.color:'#bbb';t1=nt||(e?esc(e.name):(t.amount>0?'Entrée':'Sortie'));
-    t2=(nt&&e?esc(e.name)+' · ':'')+(t.ok?'débité':'à débiter');
+    t2=(t.fixId?'🔁 fixe · ':'')+(nt&&e?esc(e.name)+' · ':'')+(t.ok?'débité':'à débiter');
     v=`<span class="v ${t.amount<0?'neg':'pos'}">${sfmt(t.amount)}</span>`;
     ck=`<button class="ck ${t.ok?'on':''}" onclick="event.stopPropagation();toggleOk('${t.id}')" aria-label="${t.ok?'Débité':'À débiter'}">${t.ok?'✓':''}</button>`}
   else{col=e?e.color:'#bbb';t1=nt||'Virement';t2=(e?esc(e.name):'?')+' → '+(e2?esc(e2.name):'?');v=`<span class="v" style="color:var(--mute)">${fmt(t.amount)}</span>`}
@@ -387,12 +404,12 @@ function setDate(d){sheet.querySelector('#f_date').value=d;dateLbl()}
 function bumpDate(n){setDate(addDays(val('f_date')||today(),n))}
 function dateLbl(){const d=val('f_date');const el=sheet.querySelector('#f_dlbl');if(el)el.textContent=d?dayLbl(d):''}
 
-let txMode='move',editing=null,sign=-1,fOk=false;
+let txMode='move',editing=null,sign=-1,fOk=false,fRep=false,editFix=null;
 const defDate=()=>month===today().slice(0,7)?today():monthEnd(month);
 function openTxForm(mode,p={}){
   txMode=mode;editing=p.id||null;
   if(p.amount!=null&&mode==='move')sign=p.amount<0?-1:1;else if(p.sign)sign=p.sign;
-  fOk=!!p.ok;
+  fOk=!!p.ok;fRep=false;editFix=p.fixId||null;
   let h=`<h2>${editing?'Modifier le mouvement':'Nouveau mouvement'}</h2>
   <div class="seg"><button class="${mode==='move'?'on':''}" onclick="switchMode('move')">Mouvement</button><button class="${mode==='transfer'?'on':''}" onclick="switchMode('transfer')">Virement entre enveloppes</button></div>`;
   if(mode==='move')h+=`<div class="signs"><button type="button" class="m ${sign<0?'on':''}" onclick="setSign(-1)">− Sortie</button><button type="button" class="p ${sign>0?'on':''}" onclick="setSign(1)">+ Entrée</button></div>`;
@@ -401,6 +418,8 @@ function openTxForm(mode,p={}){
   if(mode==='move'){
     h+=`<label class="fl">Enveloppe ou tirelire</label>`+gchips('env',p.env===undefined?(S.envelopes.find(e=>!isTir(e))||S.envelopes[0]||{}).id:p.env);
     h+=`<button type="button" class="okrow" onclick="fOk=!fOk;const c=this.querySelector('.ck');c.classList.toggle('on',fOk);c.textContent=fOk?'✓':''"><span class="ck ${fOk?'on':''}">${fOk?'✓':''}</span>Déjà débité</button>`;
+    if(editFix)h+=`<p class="hint">🔁 Mouvement fixe : ici tu modifies seulement ce mois-ci. Pour changer tous les mois, ouvre l'enveloppe puis « Fixes chaque mois ».</p>`;
+    else h+=`<button type="button" class="okrow" onclick="fRep=!fRep;const c=this.querySelector('.ck');c.classList.toggle('on',fRep);c.textContent=fRep?'✓':''"><span class="ck"></span>🔁 Tous les mois (même montant)</button>`;
   }else{
     h+=`<label class="fl">De</label>`+gchips('env',p.env||null)+`<label class="fl">Vers</label>`+gchips('env2',p.env2||null);
   }
@@ -417,7 +436,9 @@ function saveTx(asNew){
   if(isNaN(amount)||amount===0)return toast('Montant ?');
   amount=Math.abs(amount);
   const t={id:(!asNew&&editing)||uid(),ts:Date.now(),type:txMode,date:val('f_date')||today(),note:val('f_note').trim()};
-  if(txMode==='move'){t.amount=sign*amount;t.env=picked('env');t.ok=fOk;if(!t.env)return toast('Choisis une enveloppe')}
+  if(txMode==='move'){t.amount=sign*amount;t.env=picked('env');t.ok=fOk;if(!t.env)return toast('Choisis une enveloppe');
+    if(editFix&&!asNew)t.fixId=editFix;
+    if(fRep&&!t.fixId){const e=S.envelopes.find(x=>x.id===t.env);const f={id:uid(),note:t.note,amount:t.amount,day:+t.date.slice(8),from:t.date.slice(0,7),skip:[]};fixedOf(e).push(f);t.fixId=f.id}}
   else{t.amount=amount;t.env=picked('env');t.env2=picked('env2');if(!t.env||!t.env2)return toast('Choisis les deux enveloppes');if(t.env===t.env2)return toast('Deux enveloppes différentes')}
   if(editing&&!asNew){const i=S.tx.findIndex(x=>x.id===editing);if(i>=0){t.ts=S.tx[i].ts;S.tx[i]=t}}else S.tx.push(t);
   save();closeSheet();month=t.date.slice(0,7);render();toast(asNew?'Dupliqué ✓':'Enregistré ✓');
@@ -428,7 +449,7 @@ function confirmDel(btn){
   btn.dataset.armed='1';const old=btn.textContent;btn.textContent='⚠️ Appuie encore pour confirmer';btn.style.background='var(--neg)';btn.style.color='#fff';
   setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent=old;btn.style.background='';btn.style.color=''}},4000);
   return false}
-function delTx(id,btn){if(!confirmDel(btn))return;S.tx=S.tx.filter(t=>t.id!==id);save();closeSheet();render();toast('Supprimé')}
+function delTx(id,btn){if(!confirmDel(btn))return;const d=S.tx.find(t=>t.id===id);if(d&&d.fixId){for(const e of S.envelopes)for(const f of (e.fixed||[]))if(f.id===d.fixId){f.skip=f.skip||[];f.skip.push(d.date.slice(0,7))}}S.tx=S.tx.filter(t=>t.id!==id);save();closeSheet();render();toast('Supprimé')}
 function openTx(id){const t=S.tx.find(x=>x.id===id);if(t)openTxForm(t.type,t)}
 function toggleOk(id){const t=S.tx.find(x=>x.id===id);if(!t)return;t.ok=!t.ok;save();render();if(ov.classList.contains('show')&&curSheet)curSheet();toast(t.ok?'Débité ✓':'Remis à débiter')}
 
@@ -445,6 +466,8 @@ function openEnv(id){
    <button onclick="openTxForm('transfer',{env:'${id}'})"><span>➡️</span>Virement</button>
    <button onclick="${tir?`setTirBal('${id}')`:`editEnv('${id}')`}"><span>${tir?'🎯':'✏️'}</span>${tir?'Ajuster':'Modifier'}</button>
   </div><div class="mnote" style="margin-top:8px">Touche un mouvement pour le modifier ou le supprimer. Coche le rond quand il est débité.</div>${old.length?`<div class="sec">Encore à débiter des mois précédents</div>`+txList(old):''}<div class="sec">Mouvements du mois</div>${txList(mlist)}
+  <div class="sec">Fixes chaque mois (${fixedOf(e).length})<button onclick="editFixed('${id}')">+ Ajouter</button></div>
+  <div class="card">${fixedOf(e).length?fixedOf(e).map(f=>`<div class="row" onclick="editFixed('${id}','${f.id}')" style="cursor:pointer"><div class="f">${esc(f.note||'Sans nom')}<div style="font-weight:400;font-size:12px;color:var(--mute)">le ${f.day} de chaque mois</div></div><b class="${f.amount<0?'neg':'pos'}" style="white-space:nowrap">${sfmt(f.amount)}</b><button class="s">✏️</button></div>`).join(''):'<div class="empty">Aucun mouvement fixe. Ajoute ceux qui reviennent tous les mois : ils apparaîtront tout seuls, à cocher quand ils sont débités.</div>'}</div>
   ${tir?`<button class="btn alt" onclick="editEnv('${id}')">✏️ Modifier la tirelire</button>`:''}`);
 }
 function setTirBal(id){
@@ -460,6 +483,35 @@ const pickedColor=()=>{const b=sheet.querySelector('.colors button.on');return b
 let fKind='mois';
 function kindUI(){sheet.querySelectorAll('.kseg button').forEach(b=>b.classList.toggle('on',b.dataset.k===fKind));
   sheet.querySelector('#k_mois').style.display=fKind==='mois'?'':'none';sheet.querySelector('#k_tir').style.display=fKind==='tirelire'?'':'none'}
+function editFixed(envId,fid){
+  const e=S.envelopes.find(x=>x.id===envId);const f=fid?fixedOf(e).find(x=>x.id===fid):{note:'',amount:-0,day:+today().slice(8)};
+  sign=f.amount>0?1:-1;
+  openSheet(`<h2>${fid?'Modifier le':'Nouveau'} mouvement fixe</h2><p class="hint">Il apparaîtra tout seul chaque mois dans « ${esc(e.name)} », à cocher quand il est débité.</p>
+  <div class="signs"><button type="button" class="m ${sign<0?'on':''}" onclick="setSign(-1)">− Sortie</button><button type="button" class="p ${sign>0?'on':''}" onclick="setSign(1)">+ Entrée</button></div>
+  <input class="in amt" id="f_amt" inputmode="decimal" placeholder="0,00 €" value="${f.amount?String(Math.abs(f.amount)).replace('.',','):''}" oninput="signFromInput(this)">
+  <label class="fl">Nom</label><input class="in" id="f_note" placeholder="Ex. CM, loyer, assurance…" value="${esc(f.note)}">
+  <label class="fl">Jour du mois</label><input class="in" id="f_day" inputmode="numeric" value="${f.day}">
+  <button class="btn" onclick="saveFixed('${envId}','${fid||''}')">Enregistrer</button>
+  ${fid?`<button class="btn danger" onclick="delFixed('${envId}','${fid}',this)">🗑 Arrêter ce mouvement fixe</button>`:''}`);
+}
+function saveFixed(envId,fid){
+  const a=num(val('f_amt'));if(isNaN(a)||a===0)return toast('Montant ?');
+  const day=Math.min(31,Math.max(1,parseInt(val('f_day'))||1)),note=val('f_note').trim(),amount=sign*Math.abs(a);
+  const e=S.envelopes.find(x=>x.id===envId),cur=today().slice(0,7);
+  if(fid){const f=fixedOf(e).find(x=>x.id===fid);Object.assign(f,{note,amount,day});
+    /* mettre à jour ce mois-ci et la suite, sauf ce qui est déjà coché */
+    for(const t of S.tx)if(t.fixId===fid&&!t.ok&&t.date.slice(0,7)>=cur){t.amount=amount;t.note=note;t.date=fixDate(t.date.slice(0,7),day)}}
+  else fixedOf(e).push({id:uid(),note,amount,day,from:cur,skip:[]});
+  save();render();openEnv(envId);toast('Enregistré ✓');
+}
+function delFixed(envId,fid,btn){
+  if(!confirmDel(btn))return;
+  const e=S.envelopes.find(x=>x.id===envId),cur=today().slice(0,7);
+  e.fixed=fixedOf(e).filter(x=>x.id!==fid);
+  /* on retire les mois à venir non cochés, l'historique reste */
+  S.tx=S.tx.filter(t=>!(t.fixId===fid&&!t.ok&&t.date.slice(0,7)>cur));
+  save();render();openEnv(envId);toast('Mouvement fixe arrêté');
+}
 function editEnv(id,kind){
   const e=id?envById(id):{name:'',color:COLORS[S.envelopes.length%COLORS.length],kind:kind||'mois',monthly:0,initial:0};
   fKind=e.kind||'mois';

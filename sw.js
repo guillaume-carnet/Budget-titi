@@ -1,5 +1,5 @@
 // Budget — service worker. Changer VERSION à chaque mise à jour de l'appli.
-const VERSION='budget-2.0';
+const VERSION='budget-2.2';
 const FILES=['./','index.html','manifest.json','icon-192.png','icon-512.png'];
 // cache:'reload' = toujours aller chercher la vraie dernière version sur GitHub (pas le cache du navigateur)
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>Promise.all(FILES.map(f=>fetch(new Request(f,{cache:'reload'})).then(r=>{if(r.ok)return c.put(f,r)}).catch(()=>{})))))});

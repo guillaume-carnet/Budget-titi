@@ -124,6 +124,10 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 .filt{display:flex;gap:6px;margin:4px 0 6px}
 .filt button{flex:1;padding:9px 4px;border-radius:12px;background:#fff;font-size:13px;font-weight:600;color:var(--mute)}
 .filt button.on{background:var(--ink);color:#fff}
+.wrap{touch-action:pan-y}
+@keyframes slL{from{transform:translateX(40px);opacity:.3}}
+@keyframes slR{from{transform:translateX(-40px);opacity:.3}}
+@media (prefers-reduced-motion:reduce){#view{animation:none!important}}
 .upd{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));background:#1c1830;color:#fff;border-radius:14px;padding:12px 14px;display:none;align-items:center;gap:10px;z-index:30;font-size:14px}
 .upd.show{display:flex}
 .upd button{margin-left:auto;background:#fff;color:#1c1830;border-radius:10px;padding:8px 12px;font-weight:700}
@@ -160,7 +164,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--mute);margin:1
 
 <script>
 const KEY='budget-enveloppes-v1';
-const APP_VERSION='2.0';
+const APP_VERSION='2.2';
 const COLORS=['#ff8fa3','#8b3dff','#2ee6b0','#ffb300','#2cb5f0','#ff1aa1','#ff6b3d','#3b6cf6','#00c2c7','#c13de0','#ff4d6d','#6b7cff','#f5c400','#1aa3ff','#e05aa0','#8a8aa8'];
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -196,7 +200,20 @@ function migrate(st){
   return st;
 }
 let S;
-function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!S||!S.envelopes)S=seed();S=migrate(S)}
+const BKEY='budget-sauvegardes-auto';
+function backups(){try{return JSON.parse(localStorage.getItem(BKEY)||'[]')}catch(e){return []}}
+/* une copie par jour (et avant chaque nouvelle version), les 7 dernières sont gardées */
+function autoBackup(raw,reason){
+  try{if(!raw)return;const d=JSON.parse(raw);if(!d||!d.tx||!d.tx.length)return;
+    const L=backups(),day=today();
+    if(L.length&&L[0].day===day&&L[0].reason===reason&&reason==='jour'){L[0]={day,reason,at:Date.now(),raw};}
+    else L.unshift({day,reason,at:Date.now(),raw});
+    localStorage.setItem(BKEY,JSON.stringify(L.slice(0,7)))}catch(e){}
+}
+function load(){let raw=null;try{raw=localStorage.getItem(KEY);S=JSON.parse(raw)}catch(e){}
+  try{const lastV=localStorage.getItem('budget-version');if(raw&&lastV!==APP_VERSION)autoBackup(raw,'avant v'+APP_VERSION);localStorage.setItem('budget-version',APP_VERSION)}catch(e){}
+  const L=backups();if(raw&&(!L.length||!L.some(b=>b.day===today()&&b.reason==='jour')))autoBackup(raw,'jour');
+  if(!S||!S.envelopes)S=seed();S=migrate(S)}
 function save(){S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}cloudSave()}
 load();
 
@@ -326,8 +343,6 @@ function vBudget(){
   if(mo.length){h+=`<div class="sec">Enveloppes du mois</div><div class="mnote">Remises à zéro le 1er de chaque mois.</div>`+mo.map(envCard).join('')}
   if(ti.length){h+=`<div class="sec">Tirelires</div><div class="mnote">Jamais remises à zéro : le solde continue d'un mois à l'autre.</div>`+ti.map(envCard).join('')}
   if(!S.envelopes.length)h+=`<div class="empty">Aucune enveloppe. Ajoute-en dans Réglages.</div>`;
-  const mt=S.tx.filter(t=>inMonth(t,month));
-  h+=`<div class="sec">Historique du mois (${mt.length})</div>`+txList(mt);
   return h;
 }
 function txLine(t){
@@ -373,6 +388,7 @@ function vSet(){
   <p class="hint" id="cloudSt"></p>
   <p class="hint">Exporte une sauvegarde de temps en temps (et toujours avant de désinstaller l'appli ou de changer de téléphone).</p>
   <button class="btn" onclick="exportData()">⬇️ Exporter une sauvegarde</button>
+  <button class="btn alt" onclick="openBackups()">🕘 Sauvegardes automatiques (${backups().length})</button>
   <button class="btn alt" onclick="document.getElementById('imp').click()">⬆️ Restaurer une sauvegarde</button>
   <input type="file" id="imp" accept=".json,application/json" hidden onchange="importData(this)">
   <button class="btn danger" onclick="resetAll(this)">Tout effacer</button></div>`;
@@ -533,6 +549,16 @@ function saveEnv(id){const n=val('f_name').trim();if(!n)return toast('Nom ?');co
   if(id)Object.assign(S.envelopes.find(x=>x.id===id),d);else S.envelopes.push({id:uid(),...d});save();closeSheet();render()}
 function delEnv(id,btn){if(!confirmDel(btn))return;S.envelopes=S.envelopes.filter(e=>e.id!==id);save();closeSheet();render()}
 
+function openBackups(){
+  const L=backups();
+  openSheet(`<h2>Sauvegardes automatiques</h2><p class="hint">L'appli garde toute seule une copie par jour et une avant chaque mise à jour (les 7 dernières), sur ce téléphone.</p>
+  <div class="card">${L.length?L.map((b,i)=>{let n=0;try{n=JSON.parse(b.raw).tx.length}catch(e){}const d=new Date(b.at);
+    return `<div class="row"><div class="f">${d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} ${d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}<div style="font-weight:400;font-size:12px;color:var(--mute)">${n} mouvement(s) · ${b.reason==='jour'?'copie du jour':esc(b.reason)}</div></div><button class="s" style="width:auto;padding:0 12px;font-size:13px;font-weight:700" onclick="restoreBackup(${i},this)">Restaurer</button></div>`}).join(''):'<div class="empty">Pas encore de sauvegarde (il faut au moins un mouvement).</div>'}</div>`);
+}
+function restoreBackup(i,btn){
+  if(btn.dataset.armed!=='1'){btn.dataset.armed='1';btn.textContent='Sûr ?';btn.style.background='var(--neg)';btn.style.color='#fff';setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent='Restaurer';btn.style.background='';btn.style.color=''}},4000);return}
+  try{const raw=backups()[i].raw;const d=JSON.parse(raw);autoBackup(localStorage.getItem(KEY),'avant restauration');S=migrate(d);save();closeSheet();render();toast('Sauvegarde restaurée ✓')}catch(e){toast('Restauration impossible')}
+}
 async function exportData(){
   const data=JSON.stringify(S,null,1),filename=`budget-sauvegarde-${today()}.json`;
   try{const dl=window.claude&&claude.use?await claude.use('downloads'):null;
@@ -571,6 +597,14 @@ async function checkUpdate(){
   setTimeout(()=>(saveUI(),location.reload()),400);
 }
 
+/* glisser le doigt à gauche / à droite pour changer de page */
+const PAGES=['budget','hist','set'];let sx=0,sy=0,sOk=false;
+document.addEventListener('touchstart',e=>{const t=e.touches[0];sOk=e.touches.length===1&&!ov.classList.contains('show')&&!e.target.closest('input,select,textarea,.chips,.dline');sx=t.clientX;sy=t.clientY},{passive:true});
+document.addEventListener('touchend',e=>{if(!sOk)return;const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+  if(Math.abs(dx)<70||Math.abs(dx)<Math.abs(dy)*1.6)return;
+  const i=PAGES.indexOf(view),j=i+(dx<0?1:-1);if(j<0||j>=PAGES.length)return;
+  view=PAGES[j];render();window.scrollTo(0,0);
+  const v=document.getElementById('view');v.style.animation='none';v.offsetHeight;v.style.animation=(dx<0?'slL':'slR')+' .22s ease'},{passive:true});
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;render();window.scrollTo(0,0)});
 document.getElementById('fab').onclick=()=>openTxForm('move',{sign:-1});
 render();
